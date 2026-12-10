@@ -30,6 +30,16 @@ Adaptación moderna en `Bash` para distribuciones empresariales Linux basadas en
 
 ---
 
+### 4. `audit_backup.sh` (Linux / Rocky Linux 9 / RHEL / Unix)
+Script en Bash diseñado para la automatización del respaldo transaccional, compresión y retención de registros de auditoría en servidores de aplicaciones críticos (**Weblogic / WildFly / JBoss**).
+
+- **Funcionamiento:** Localiza logs de auditoría cerrados (`> 24h`) mediante patrones dinámicos anuales, los comprime con `gzip` y los transfiere a un almacenamiento remoto montado (`NFS` / `SMB-CIFS`).
+- **Integridad Transaccional:** Valida previamente la disponibilidad del punto de montaje y verifica la existencia física del archivo comprimido en destino **antes** de eliminar el archivo en origen, evitando pérdida de evidencias de auditoría ante caídas de red.
+- **Notificación Operativa:** Genera bitácoras de ejecución con marcas de tiempo y envía reportes de estado vía `mailx` al equipo de soporte.
+- **Arquitectura de Retención Segura (Política WORM / Append-Only):** Diseñado para operar contra puntos de montaje configurados en `/etc/fstab` con aislamiento de credenciales (`chmod 600`), opciones de resiliencia (`_netdev,nofail`) y permisos granulares en el servidor de almacenamiento que permiten la creación/escritura (`Write/Append`) pero bloquean la eliminación (`DELETE`) desde el servidor de aplicaciones.
+
+----
+
 ## 🛠️ Guía de Operación: Entorno Oracle Solaris 10 (IPFilter)
 
 Para mantener el rigor técnico, a continuación se detallan los procedimientos para desplegar la solución en Solaris 10 de manera segura.
@@ -65,6 +75,21 @@ svcadm restart system/system-log
 2. Programar la automatización en el `crontab` de `root` para realizar la verificación en ráfagas recurrentes de 5 minutos:
    ```text
    */5 * * * * /root/scripts/filtrar_ultimos_5m.ksh > /dev/null 2>&1
+   ```
+
+### D. Despliegue de Respaldo de Auditoría (`audit_backup.sh`)
+
+1. Configurar el punto de montaje remoto resiliente en `/etc/fstab` con credenciales aisladas (`chmod 600 /root/.smbcredentials`):
+   ```text
+   //192.168.56.1/backup-log  /var/tmp/backup/laboratorio/Audit  cifs  credentials=/root/.smbcredentials,uid=0,gid=0,_netdev,nofail  0 0
+   ```
+2. Asignar permisos restrictivos de ejecución al script:
+   ```bash
+   chmod 750 /opt/scripts/laboratorio/audit/audit_backup.sh
+   ```
+3. Programar la ejecución diaria desatendida en el `crontab` de `root` (02:00 AM):
+   ```cron
+   0 2 * * * /opt/scripts/laboratorio/audit/audit_backup.sh > /dev/null 2>&1
    ```
 
 ---
