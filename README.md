@@ -38,6 +38,14 @@ Script en Bash diseñado para la automatización del respaldo transaccional, com
 - **Notificación Operativa:** Genera bitácoras de ejecución con marcas de tiempo y envía reportes de estado vía `mailx` al equipo de soporte.
 - **Arquitectura de Retención Segura (Política WORM / Append-Only):** Diseñado para operar contra puntos de montaje configurados en `/etc/fstab` con aislamiento de credenciales (`chmod 600`), opciones de resiliencia (`_netdev,nofail`) y permisos granulares en el servidor de almacenamiento que permiten la creación/escritura (`Write/Append`) pero bloquean la eliminación (`DELETE`) desde el servidor de aplicaciones.
 
+### 5. set-acl-log-linux.sh (Linux / Rocky Linux 9 / RHEL)
+
+Script en Shell (POSIX sh) diseñado para automatizar el control de acceso granular mediante Listas de Control de Acceso (setfacl / getfacl) sobre logs rotados en servidores de aplicaciones (WildFly / JBoss / WebLogic), garantizando el principio de mínimo privilegio entre distintos equipos de desarrollo.
+* **Segregación por Grupos y Patrones:** Asigna permisos de solo lectura (r--) únicamente a patrones de archivos específicos según el grupo funcional del sistema (grp_logs_core, grp_logs_billing), evitando exponer trazas de otras áreas en directorios compartidos.
+* **Ejecución Idempotente:** Valida previamente mediante getfacl si la regla ACL ya existe antes de invocar setfacl, reduciendo operaciones innecesarias de E/S en disco durante ejecuciones recurrentes.
+* **Auditoría Operativa Aislada:** Registra con marcas de tiempo (YYYY-MM-DD HH:MM:SS) únicamente las asignaciones nuevas o errores en /var/tmp/log-acl-audit/audit-acl.log, previniendo el crecimiento descontrolado en /var/log.
+* **Aislamiento de Rutas mediante Enlaces Simbólicos:** Arquitectura pensada para restringir el acceso general (other::---) en las rutas base de aplicaciones y exponer al usuario únicamente un enlace simbólico (ln -s) en su directorio personal.
+
 ----
 
 ## 🛠️ Guía de Operación: Entorno Oracle Solaris 10 (IPFilter)
@@ -91,7 +99,23 @@ svcadm restart system/system-log
    ```cron
    0 2 * * * /opt/scripts/laboratorio/audit/audit_backup.sh > /dev/null 2>&1
    ```
+### E. Despliegue de Control de Acceso Granular en Logs (set-acl-log-linux.sh)
 
+1. Restringir permisos generales (other) en los directorios del servidor de aplicaciones y habilitar el tránsito controlado (--x en rutas superiores y r-x en el directorio final de logs):bash
+chmod 750 /var/wildfly /var/wildfly/logs /var/wildfly/logs/servers /var/wildfly/logs/servers/server-internal
+setfacl -m group:grp_logs_core:--x /var/wildfly /var/wildfly/logs /var/wildfly/logs/servers
+setfacl -m group:grp_logs_core:r-x /var/wildfly/logs/servers/server-internal
+Usa el código con precaución.
+2. Crear el enlace simbólico en el directorio personal del usuario autorizado para evitar la navegación por el árbol del sistema:bash
+ln -s /var/wildfly/logs/servers/server-internal /home/usuario_consulta/server-internal
+chown -h usuario_consulta:usuario_consulta /home/usuario_consulta/server-internal
+Usa el código con precaución.
+3. Ubicar el script en el directorio privado de root con permisos exclusivos de ejecución:bash
+chmod 700 /root/set-acl-log-linux.sh
+Usa el código con precaución.
+4. Programar la ejecución silenciosa en el crontab de root cada 5 minutos para cubrir los archivos nuevos generados tras la rotación diaria:cron
+*/5 * * * * /root/set-acl-log-linux.sh >/dev/null 2>&1
+Usa el código con precaución.
 ---
 
 ## ⚠️ Buenas Prácticas de Producción Implementadas
@@ -103,6 +127,8 @@ svcadm restart system/system-log
     ```bash
     logadm -w /var/adm/messages -C 7 -a 'kill -HUP `cat /var/run/syslog.pid`' -s 10m
     ```
+  * Aislamiento de Trazas en Entornos Compartidos: Combinación de permisos restrictivos 750 en directorios base, ACLs granulares por grupo y enlaces simbólicos en /home para evitar el descubrimiento de rutas internas del servidor.
+  ```
 
 
 
